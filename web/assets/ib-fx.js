@@ -96,7 +96,7 @@
     }
     var first = p.classList.contains("dl") ? nodes[0] : null;
     p._ws = Array.prototype.map.call(nodes, function(el){
-      var q = el.getBoundingClientRect();
+      var q = el.getClientRects()[0] || el.getBoundingClientRect(); /* [0]: primera línia si la paraula va partida */
       var line = Math.floor((q.top + q.height / 2 - r.top) / lh);
       var fx = r.width ? (q.left + q.width / 2 - r.left) / r.width : 0;
       return { el: el, y: (line + .15 + .7 * fx) * lh, x: q.left - r.left, top: q.top - r.top, w: q.width, h: q.height,
@@ -343,6 +343,7 @@
     });
     function after(){ remeasure(); req(); }
     addEventListener("load", after);
+    addEventListener("ib-justify", after); /* ib-justify.js ha canviat els salts de línia */
     var ready = document.fonts && document.fonts.ready;
     if (ready) ready.then(function(){ fontsReady = true; after(); startLoop(); }); else { fontsReady = true; }
     document.addEventListener("visibilitychange", function(){ if (!document.hidden) { req(); startLoop(); } });

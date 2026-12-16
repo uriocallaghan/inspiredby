@@ -1,5 +1,5 @@
 /* Inspired by Magazine — Service Worker (generat per scripts/sync-home.mjs) */
-const CACHE_NAME = "ib-offline-0b8f5fa151fe";
+const CACHE_NAME = "ib-offline-8c6c64324bbb";
 const LOCAL_ASSETS = [
   "/",
   "/404.html",
@@ -338,6 +338,7 @@ const LOCAL_ASSETS = [
   "/assets/ib-3d.js",
   "/assets/ib-fx.js",
   "/assets/ib-gent.js",
+  "/assets/ib-justify.js",
   "/assets/ib-lang.js",
   "/assets/ib-theme.js",
   "/assets/ib-viz.js",
