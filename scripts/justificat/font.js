@@ -64,11 +64,11 @@ export function hyphenate(word) {
 
 /* ---------- tria dels talls ---------- */
 const MAXW = 0.35;          /* primera passada, sense guionets: cap espai no es pot eixamplar més d'un 35 % */
-const POLICY = { letterSpacing: 0, hangPunctuation: 0.4, hangQuotes: 0, stretch: 0.5, shrink: 0.25, lastLineFill: 0.2 };
+const POLICY = { letterSpacing: 0, hangPunctuation: 0.25, hangQuotes: 0, stretch: 0.5, shrink: 0.25, lastLineFill: 0.33 };
 function good(lines, space, lim) {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    if (l.residual < -0.5) return false;
+    if (l.residual < -0.5 || (l.isLast && l.start > 0 && l.naturalWidth < 0.2 * l.width)) return false;
     if (!l.isLast && (l.wordSpacing + Math.max(0, l.residual) > space * lim)) return false;
   }
   return true;
@@ -82,7 +82,10 @@ function cost(lines, space) {
   let worst = 0, sum = 0, run = 0;
   for (const l of lines) {
     if (l.residual < -0.5) return Infinity;
-    if (l.isLast) break;
+    if (l.isLast) {
+      if (l.start > 0 && l.naturalWidth < 0.2 * l.width) sum += 4;
+      break;
+    }
     const gap = extra(l) / space;
     worst = Math.max(worst, gap);
     sum += gap * gap + (l.isHyphenated ? 0.19 : 0);
@@ -104,25 +107,41 @@ function solve(prep, widths, hyph) {
     if (next < score) { best = lines; score = next; }
     if (good(best, prep.space, 0.65)) break;
   }
+  /* En una sèrie de guionets, provem de mantenir sencera la paraula del mig. */
+  const keep = new Set();
+  for (let i = 2; i < best.length; i++) {
+    if (best[i].isHyphenated && best[i - 1].isHyphenated && best[i - 2].isHyphenated)
+      keep.add(best[i].start);
+  }
+  if (keep.size) {
+    const alt = breakLines(hyph(keep), widths, { ...POLICY, stretch: 0.9, shrink: 0.32 }).lines;
+    if (cost(alt, prep.space) < score) return alt;
+  }
   return Number.isFinite(score) ? best : null;
 }
 
 /* ---------- pàgina ---------- */
-const SEL = "section.col:not(.fn) > p:not([class]),section.col:not(.fn) > p.dl";
+/* Només prosa editorial. Els peus de font, controls i valors interactius
+   es poden actualitzar mentre es llegeix i conserven la seva composició. */
+const SEL = "header.open > p.dek, section.col:not(.fn) > p, .step-in > p, .tri-card > p, .ev-card > p, p.art-note";
 const OKTAGS = /^(A|B|I|EM|STRONG|SUP|SUB|SPAN|CODE|ABBR|CITE|Q)$/;
-const MIN_EM = 16, MIN_CHARS = 90;
+const MIN_EM = 12;
 /* Els salts i els guionets són contingut generat: el text de la pàgina no canvia (copiar, cercar i lectors de pantalla).
    ::after del paràgraf omple l'última línia perquè no s'estiri. */
-const CSS = ".ib-jp{white-space:nowrap!important;text-align:justify;text-align-last:justify;hyphens:manual}" +
+const CSS = `@media screen {
+  .ib-article :is(${SEL}) {text-align:justify;letter-spacing:-.012em}
+  .ib-article .step-in {min-width:0;width:100%}
+  .ib-article .pull {letter-spacing:-.02em}
+}` + ".ib-jp{white-space:nowrap!important;text-align:justify;text-align-last:justify;hyphens:manual}" +
   ".ib-jp::after{content:'';display:inline-block;width:var(--ib-jf,0)}" +
   ".ib-js::before{content:'';display:inline-block;width:var(--ib-rest)}" +
   ".ib-jb::after{content:'\\A';white-space:pre}.ib-jh::after{content:'-';content:'-' / ''}.ib-jh,.ib-jx{display:inline-block;text-align:left;text-align-last:left}" +
-  "@media print{.ib-jt{letter-spacing:inherit!important}.ib-jp{white-space:normal!important;text-align:left;text-align-last:auto;word-spacing:0!important}" +
+  "@media print{.ib-jp{white-space:normal!important;text-align:left;text-align-last:auto;word-spacing:0!important}" +
   ".ib-jp::after,.ib-js::before,.ib-jb::after,.ib-jh::after{content:none}.ib-jh,.ib-jx{display:inline}}";
 
-let paras = null, ctx = null;
+let paras = null, ctx = null, styleSheet = null;
 
-function collect(p) { /* trossos de text amb el seu estil; null si hi ha res que no siguin lletres */
+function collect(p, key) { /* trossos de text amb el seu estil; null si hi ha res que no siguin lletres */
   const nodes = [], runs = [];
   let text = "", ok = true;
   (function walk(el, key) {
@@ -146,7 +165,7 @@ function collect(p) { /* trossos de text amb el seu estil; null si hi ha res que
         }
       }
     }
-  })(p, p.className.replace(/\s*ib-jp/, ""));
+  })(p, key);
   return ok ? { nodes, runs, text } : null;
 }
 const fonts = new Map(), edges = new Map();
@@ -195,9 +214,10 @@ function init() {
   const st = document.createElement("style");
   st.id = "ib-justify-css"; st.textContent = CSS;
   document.head.appendChild(st);
+  styleSheet = st;
   paras = [];
   document.querySelectorAll(SEL).forEach((p) => {
-    if (p.textContent.length >= MIN_CHARS) paras.push({ p, marks: [], w: 0, it: null, prep: null });
+    if (p.textContent.trim()) paras.push({ p, marks: [], w: 0, it: null, prep: null });
   });
 }
 
@@ -252,8 +272,9 @@ function solveOne(x) {
     const k = Math.max(1, Math.ceil(a / (W * 1.04)));
     return b >= k * W * 0.94;
   };
-  return solve(x.prep, widths, () => addHyphenation(x.prep, (w, i) => {
-    if (W >= 480 && !near(i)) return [w];
+  return solve(x.prep, widths, keep => addHyphenation(x.prep, (w, i) => {
+    /* Evita deixar una síl·laba sola a l’última línia. */
+    if (keep?.has(i) || i === P.words.length - 1 || (W >= 480 && !near(i))) return [w];
     /* les paraules en cursiva (sovint d'altres llengües) no es parteixen */
     const o = locate(it.nodes, x.prep.starts[i] + x.skip);
     return />(I|EM|CODE|Q)\b/.test(o.key) ? [w] : hyphenate(w);
@@ -267,7 +288,7 @@ function locate(nodes, at) {
 }
 function mark(x, cls) { const s = document.createElement("span"); s.className = cls; x.marks.push(s); return s; }
 
-/* Puntuació a final de línia: el 40 % surt de la columna, perquè la vora es vegi recta. Va en una capsa més estreta que
+/* Puntuació a final de línia: el 25 % surt de la columna, perquè la vora es vegi recta. Va en una capsa més estreta que
    el signe i no amb un marge negatiu, que Safari no respecta en una línia justificada. */
 const PUNT = /[.,;:!?…’”'"»›]/;
 function penja(x, n, end, key, hang) { /* el text de n acaba la línia a la posició end */
@@ -282,40 +303,16 @@ function penja(x, n, end, key, hang) { /* el text de n acaba la línia a la posi
   t.replaceWith(s); s.appendChild(t);
 }
 
-/* En línies obertes, repartim una part del blanc entre les lletres.
-   Els salts ja són al DOM. Respectem la caplletra, les cites i la puntuació. */
-function track(x, lines) {
-  const spacing = lines.map(l => {
-    if (l.isLast) return 0;
-    const excess = extra(l) - 0.45 * x.prep.space;
-    return Math.min(0.28, excess * Math.max(0, l.end - l.start - 1) / Math.max(1, l.naturalWidth / 8));
-  });
-  if (!spacing.some(v => v > 0.02)) return;
-  const walk = document.createTreeWalker(x.p, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-  let i = 0, n;
-  const parts = [];
-  while ((n = walk.nextNode())) {
-    if (n.nodeType === 1) {
-      if (n.className === "ib-jb") {
-        const l = lines[i++], gaps = l.end - l.start - 1;
-        /* Un nom indivisible pot deixar molt blanc. En aquest cas el sobrant
-           queda al marge dret, en lloc de separar les paraules de la línia. */
-        const rest = l.width - l.naturalWidth - 1.35 * gaps * x.prep.space - 0.28 * l.naturalWidth / 8;
-        if (rest > 5 && !l.isHyphenated && gaps > 0) {
-          n.classList.add("ib-js");
-          n.style.setProperty("--ib-rest", Math.floor(rest) + "px");
-        }
-      }
-      continue;
-    }
-    if (spacing[i] > 0.02 && /\S/.test(n.data) && !n.parentElement.closest("sup,sub,.ib-jx,code"))
-      parts.push([n, spacing[i]]);
+/* Si una paraula indivisible deixa un buit excessiu, el sobrant queda
+   al marge. L’espai entre lletres es manté constant a tot el paràgraf. */
+function lineBreak(x, l) {
+  const br = mark(x, "ib-jb"), gaps = l.end - l.start - 1;
+  const rest = l.width - l.naturalWidth - 1.25 * gaps * x.prep.space;
+  if (rest > 5 && gaps > 0 && (!l.isHyphenated || extra(l) > 1.65 * x.prep.space)) {
+    br.classList.add("ib-js");
+    br.style.setProperty("--ib-rest", Math.floor(rest) + "px");
   }
-  for (const [node, px] of parts) {
-    const s = mark(x, "ib-jt");
-    s.style.letterSpacing = px.toFixed(2) + "px";
-    node.replaceWith(s); s.appendChild(node);
-  }
+  return br;
 }
 
 function write(x, lines) {
@@ -345,17 +342,16 @@ function write(x, lines) {
         h.style.width = Math.max(0, w - l.endHang).toFixed(2) + "px";
         par.insertBefore(h, ref);
       }
-      par.insertBefore(mark(x, "ib-jb"), ref);
+      par.insertBefore(lineBreak(x, l), ref);
     } else {
       /* espai entre dues paraules */
       const o = locate(it.nodes, at - 1), n = o.n, z = at - o.at;
       const rest = n.data.length > z ? n.splitText(z) : null;
-      n.parentNode.insertBefore(mark(x, "ib-jb"), rest || n.nextSibling);
+      n.parentNode.insertBefore(lineBreak(x, l), rest || n.nextSibling);
       const e = starts[nx.start - 1] + x.prep.words[nx.start - 1].length + x.skip, q = locate(it.nodes, e - 1);
       penja(x, q.n, e - q.at, q.key, l.endHang);
     }
   }
-  track(x, lines);
   x.p.classList.add("ib-jp");
   x.p.style.wordSpacing = base + "px";
   x.p.style.setProperty("--ib-jf", Math.max(0, Math.floor(last.width - last.naturalWidth - 1)) + "px");
@@ -368,23 +364,35 @@ function forget() {
   const p = paras && paras[0] && paras[0].p;
   if (p && fonts.has(paras[0].key) && fontOf(p).font !== fonts.get(paras[0].key).font) reset();
 }
-function reset() { fonts.clear(); edges.clear(); for (const x of paras) x.font = null; }
+function reset() {
+  fonts.clear(); edges.clear();
+  for (const x of paras) { x.font = null; x.pad = null; x.w = -1; }
+}
 /* fins: només els paràgrafs que comencen per sobre d'aquesta alçada (la resta, després) */
 function apply(force, fins = Infinity, max = Infinity) {
   const t0 = performance.now();
   if (!paras) init();
+  else if (!aturat && styleSheet.disabled) styleSheet.disabled = false;
   /* 1. llegir (una sola maquetació) */
   if (force) for (const x of paras) x.w = -1;
-  for (const x of paras) { x.nw = x.p.clientWidth; x.top = fins < Infinity && x.nw !== x.w ? x.p.getBoundingClientRect().top : 0; }
+  for (const x of paras) {
+    if (x.pad == null) {
+      const css = getComputedStyle(x.p);
+      x.pad = parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
+    }
+    x.nw = x.p.clientWidth - x.pad;
+    x.top = fins < Infinity && x.nw !== x.w ? x.p.getBoundingClientRect().top : 0;
+  }
   const todo = paras.filter((x) => x.nw !== x.w && x.top < fins).slice(0, max);
   if (!todo.length) return false;
   for (const x of todo) { undo(x); x.w = x.nw; }
   for (const x of todo) {
-    const key = x.key = x.p.className;
-    if (!fonts.has(key)) fonts.set(key, fontOf(x.p));
-    x.it = collect(x.p);
-    const f = fonts.get(key).font;
-    if (x.font !== f) { x.font = f; x.prep = null; } /* en canviar només l'amplada, les mides ja hi són */
+    /* Un <p> sense classe pot ser del cos, d'una targeta o d'un gràfic. */
+    const style = fontOf(x.p);
+    const key = x.key = style.font + "/" + style.ls;
+    if (!fonts.has(key)) fonts.set(key, style);
+    x.it = collect(x.p, key);
+    if (x.font !== key) { x.font = key; x.prep = null; }
     x.drop = null;
     x.ok = x.it && x.w >= MIN_EM * fonts.get(key).size && x.it.text.length;
   }
@@ -413,7 +421,11 @@ function perParts() {
   next();
 }
 let aturat = false;
-function off() { if (paras) for (const x of paras) { undo(x); x.w = 0; } dispatchEvent(new Event("ib-justify")); }
+function off() {
+  if (styleSheet) styleSheet.disabled = true;
+  if (paras) for (const x of paras) { undo(x); x.w = 0; }
+  dispatchEvent(new Event("ib-justify"));
+}
 
 function start() {
   if (!document.querySelector(".ib-article")) return;
@@ -424,7 +436,7 @@ function start() {
   /* una lletra que arriba tard canvia les mides */
   if (fr) fr.addEventListener("loadingdone", (e) => {
     if (!paras || aturat || !e.fontfaces.some((f) => /Source Serif/i.test(f.family))) return;
-    clearTimeout(t); t = setTimeout(() => { reset(); for (const x of paras) x.w = -1; perParts(); }, 30);
+    clearTimeout(t); t = setTimeout(() => { reset(); perParts(); }, 30);
   });
   let w = innerWidth, rt = 0;
   addEventListener("resize", () => { if (innerWidth === w) return; w = innerWidth; cancelAnimationFrame(rt); rt = requestAnimationFrame(() => { if (!aturat) { forget(); apply(); } }); });
