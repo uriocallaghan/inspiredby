@@ -62,6 +62,12 @@ Quan es talla text, es treuen també les cites `<sup class="nr">` que quedin òr
 - Llegendes petites en sans, peus de figura en gris (`.cap` / `figcaption`).
 - Cada article: **mínim dues seccions de scroll o figures animades i dues figures interactives**, més d'altres de dades. Que siguin precises (escales, unitats, eixos) i boniques.
 
+### Text justificat (decisió de l'editor, 16-12-2026)
+
+En mòbil i ordinador, tots els lectors veuen la prosa dels articles justificada i amb les lletres més juntes. Això inclou l'entradeta, els paràgrafs curts i llargs, els passos al costat dels gràfics, les notes i els textos de les targetes. L'última línia de cada paràgraf queda natural. Els títols, els controls i les fonts conserven l'alineació pròpia.
+
+`ib-theme.js` carrega `web/assets/ib-justify.js` fora de l'editor. El motor calcula els salts de línia amb els patrons de partició del català i un espaiat entre lletres de `-0.032em`. No cal afegir guionets ni salts a mà. Per comparar una sola visita sense aquest tractament, afegeix `?justificat=0` a l'URL. Per fer canvis, edita `scripts/justificat/font.js` i executa `node scripts/justificat/genera.mjs`.
+
 ### Lectura enfocada (decisió de l'editor, 21-11-2026)
 
 Ho fa `web/assets/ib-fx.js` per a tots els articles (el carrega `ib-theme.js` a les pàgines d'`/articles/`); no cal fer res a l'article ni posar-hi classes. Només s'apliquen als paràgrafs llargs del cos (`section.col > p` sense classe o amb `.dl`, 170 caràcters o més i 4 línies o més). Queden fora l'scrolly (`.step`, que ja té el seu efecte), els peus de gràfic, les notes, «Dades i fonts», la impressió i «reduir el moviment» (per defecte, sense efecte). Si un paràgraf no l'ha de tenir, posa-li una classe.

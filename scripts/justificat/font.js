@@ -129,9 +129,8 @@ const MIN_EM = 12;
 /* Els salts i els guionets són contingut generat: el text de la pàgina no canvia (copiar, cercar i lectors de pantalla).
    ::after del paràgraf omple l'última línia perquè no s'estiri. */
 const CSS = `@media screen {
-  .ib-article :is(${SEL}) {text-align:justify;letter-spacing:-.012em}
+  .ib-article :is(${SEL}) {text-align:justify;letter-spacing:-.032em}
   .ib-article .step-in {min-width:0;width:100%}
-  .ib-article .pull {letter-spacing:-.02em}
 }` + ".ib-jp{white-space:nowrap!important;text-align:justify;text-align-last:justify;hyphens:manual}" +
   ".ib-jp::after{content:'';display:inline-block;width:var(--ib-jf,0)}" +
   ".ib-js::before{content:'';display:inline-block;width:var(--ib-rest)}" +

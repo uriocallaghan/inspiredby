@@ -44,16 +44,9 @@
     var sc = document.createElement("script"); sc.src = src; sc.defer = true; (document.head || root).appendChild(sc);
   })();
 
-  // text justificat en català (assets/ib-justify.js): EN PROVES, només si l'editor obre un article amb
-  // ?justificat (es recorda; ?justificat=0 ho apaga). Als lectors no s'executa.
+  // Justificació per defecte a tots els articles. ?justificat=0 només afecta aquesta visita.
   (function(){
-    if (CMS || !/\/articles\//.test(location.pathname)) return;
-    var on = null, m = /[?&]justificat(?:=([^&]*))?(?:&|$)/.exec(location.search);
-    try {
-      if (m) localStorage.setItem("ib-justify", m[1] === "0" ? "0" : "1");
-      on = localStorage.getItem("ib-justify") === "1";
-    } catch (e) { on = !!m && m[1] !== "0"; }
-    if (!on) return;
+    if (CMS || !/\/articles\//.test(location.pathname) || new URLSearchParams(location.search).get("justificat") === "0") return;
     var me = document.currentScript, src = me && me.src ? me.src.replace(/ib-theme\.js(\?.*)?$/, "ib-justify.js") : null;
     if (!src) return;
     var sc = document.createElement("script"); sc.src = src; sc.async = false; (document.head || root).appendChild(sc);
