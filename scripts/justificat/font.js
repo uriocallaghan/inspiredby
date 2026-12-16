@@ -63,8 +63,8 @@ export function hyphenate(word) {
 }
 
 /* ---------- tria dels talls ---------- */
-const MAXW = 0.35;          /* primera passada, sense guionets: cap espai no es pot eixamplar més d'un 35 % */
-const POLICY = { letterSpacing: 0, hangPunctuation: 0.25, hangQuotes: 0, stretch: 0.5, shrink: 0.25, lastLineFill: 0.33 };
+const MAXW = 0.75;          /* primera passada, sense guionets: cap espai no es pot eixamplar més d'un 75 % */
+const POLICY = { letterSpacing: 0, hangPunctuation: 0.25, hangQuotes: 0, stretch: 1, shrink: 0.35, lastLineFill: 0.33 };
 function good(lines, space, lim) {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
@@ -88,33 +88,35 @@ function cost(lines, space) {
     }
     const gap = extra(l) / space;
     worst = Math.max(worst, gap);
-    sum += gap * gap + (l.isHyphenated ? 0.19 : 0);
+    sum += gap * gap + (l.isHyphenated ? 2.4 : 0);
     run = l.isHyphenated ? run + 1 : 0;
-    if (run > 2) sum += 3;
+    if (run >= 2) sum += 6;
   }
-  return worst * worst * 3 + sum;
+  return worst * worst * 2 + sum;
 }
 function solve(prep, widths, hyph) {
   const narrow = (Array.isArray(widths) ? widths.at(-1) : widths) < 480;
   let best = breakLines(prep, widths, POLICY).lines;
   if (good(best, prep.space, MAXW)) return best;
   let score = cost(best, prep.space);
-  const h = hyph();
-  for (const stretch of (narrow ? [0.55, 1, 1.4] : [0.8, 0.45])) {
-    if (stretch > 1 && !best.some(l => !l.isLast && extra(l) > 1.6 * prep.space)) break;
-    const lines = breakLines(h, widths, { ...POLICY, stretch, shrink: stretch > 1 ? 0.38 : 0.32 }).lines;
+  /* Primer només paraules llargues. Si cal, obrim la resta de talls catalans. */
+  for (const longOnly of [true, false]) {
+    const stretch = longOnly ? (narrow ? 1.55 : 1.2) : (narrow ? 0.95 : 0.75);
+    const lines = breakLines(hyph(null, longOnly), widths, { ...POLICY, stretch, shrink: 0.37 }).lines;
     const next = cost(lines, prep.space);
     if (next < score) { best = lines; score = next; }
     if (good(best, prep.space, 0.65)) break;
   }
-  /* En una sèrie de guionets, provem de mantenir sencera la paraula del mig. */
+  /* Recalcula el paràgraf sense els segons guionets consecutius. */
   const keep = new Set();
-  for (let i = 2; i < best.length; i++) {
-    if (best[i].isHyphenated && best[i - 1].isHyphenated && best[i - 2].isHyphenated)
-      keep.add(best[i].start);
+  for (let i = 1; i + 1 < best.length; i++) {
+    if (best[i - 1].isHyphenated && best[i].isHyphenated) {
+      keep.add(best[i + 1].start);
+      i++;
+    }
   }
   if (keep.size) {
-    const alt = breakLines(hyph(keep), widths, { ...POLICY, stretch: 0.9, shrink: 0.32 }).lines;
+    const alt = breakLines(hyph(keep), widths, { ...POLICY, stretch: 1.25, shrink: 0.36 }).lines;
     if (cost(alt, prep.space) < score) return alt;
   }
   return Number.isFinite(score) ? best : null;
@@ -271,8 +273,9 @@ function solveOne(x) {
     const k = Math.max(1, Math.ceil(a / (W * 1.04)));
     return b >= k * W * 0.94;
   };
-  return solve(x.prep, widths, keep => addHyphenation(x.prep, (w, i) => {
+  return solve(x.prep, widths, (keep, longOnly) => addHyphenation(x.prep, (w, i) => {
     /* Evita deixar una síl·laba sola a l’última línia. */
+    if (longOnly && !/\p{Ll}{8}/u.test(w)) return [w];
     if (keep?.has(i) || i === P.words.length - 1 || (W >= 480 && !near(i))) return [w];
     /* les paraules en cursiva (sovint d'altres llengües) no es parteixen */
     const o = locate(it.nodes, x.prep.starts[i] + x.skip);
@@ -306,7 +309,7 @@ function penja(x, n, end, key, hang) { /* el text de n acaba la línia a la posi
    al marge. L’espai entre lletres es manté constant a tot el paràgraf. */
 function lineBreak(x, l) {
   const br = mark(x, "ib-jb"), gaps = l.end - l.start - 1;
-  const rest = l.width - l.naturalWidth - 1.25 * gaps * x.prep.space;
+  const rest = l.width - l.naturalWidth - 1.1 * gaps * x.prep.space;
   if (rest > 5 && gaps > 0 && (!l.isHyphenated || extra(l) > 1.65 * x.prep.space)) {
     br.classList.add("ib-js");
     br.style.setProperty("--ib-rest", Math.floor(rest) + "px");
